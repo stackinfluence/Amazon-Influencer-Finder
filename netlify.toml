@@ -1,0 +1,12 @@
+# Stack Influence - Amazon Influencer Finder
+# Type B architecture (serverless function) - used here for DATA PROTECTION,
+# not AI. No ANTHROPIC_API_KEY required.
+
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"

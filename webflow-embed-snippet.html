@@ -1,0 +1,25 @@
+<!-- Stack Influence: Amazon Influencer Finder embed -->
+<!-- Paste into the Webflow Embed element in the "Tool embed" CMS field. -->
+<!-- Replace BOTH instances of YOUR-SITE-NAME.netlify.app with the real Netlify URL. -->
+
+<iframe
+  id="siAmzFindFrame"
+  src="https://YOUR-SITE-NAME.netlify.app/"
+  title="Amazon Influencer Finder"
+  style="width:100%;border:0;overflow:hidden;display:block;"
+  scrolling="no"
+  loading="lazy"></iframe>
+
+<script>
+(function(){
+  var ORIGIN = "https://YOUR-SITE-NAME.netlify.app";
+  var frame = document.getElementById("siAmzFindFrame");
+  window.addEventListener("message", function(e){
+    if(e.origin !== ORIGIN) return;
+    var d = e.data || {};
+    if(d.type === "siAmzFindHeight" && d.height){
+      frame.style.height = d.height + "px";
+    }
+  });
+})();
+</script>
