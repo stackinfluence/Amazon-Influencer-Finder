@@ -266,15 +266,17 @@
       afterBatch();
       postHeight();
     }).catch(function(){
-      // network failed - show a soft retry state on these cards
+      // network failed - show a soft retry state on these cards, but STILL
+      // advance the counter and button so the flow is never stranded.
       for(var i=0;i<slice.length;i++){
         var id=slice[i].i;
         var card=elResults.querySelector('.card[data-id="'+id+'"]');
         if(!card) continue;
         card.querySelector("[data-contact]").innerHTML='<span class="locknote">Could not load contact. Please try again.</span>';
       }
+      shown+=slice.length;
       revealing=false;
-      elMore.disabled=false;
+      afterBatch();
       postHeight();
     });
   }
@@ -306,7 +308,9 @@
 
   // ---- gate: first "Get more" opens HubSpot once ----
   function onMoreClick(){
+    // Already past the gate: just load the next batch, no pop-up.
     if(unlocked){ revealNext(); return; }
+    // First "Get more" after the free batch: this is the wall. Show the pop-up.
     openHubSpot();
   }
 
@@ -314,38 +318,90 @@
   var hsOverlay=document.getElementById("hsOverlay"),
       hsClose=document.getElementById("hsClose"),
       hsMount=document.getElementById("hsFormMount"),
-      hsLoaded=false;
+      hsFormRequested=false, hsFormRendered=false, hsFellBack=false;
+
+  // Unlock the tool: flip the flag, close the modal, reveal the batch they asked for,
+  // and never show the pop-up again. Called on form submit OR on blocked-script fallback.
+  function unlockAndReveal(){
+    if(unlocked) return;
+    unlocked=true;
+    hsOverlay.classList.remove("show");
+    postHeight();
+    revealNext();
+  }
 
   function openHubSpot(){
     hsOverlay.classList.add("show");
     postHeight();
-    if(hsLoaded) return;
-    hsLoaded=true;
-    loadHubSpotScript(function(){
-      if(window.hbspt && window.hbspt.forms){
-        window.hbspt.forms.create({
-          portalId:"396686",
-          formId:"8082eacb-7a25-4cd9-94a1-580827f0b465",
-          region:"na1",
-          target:"#hsFormMount",
-          onFormSubmitted:function(){
-            unlocked=true;
-            setTimeout(function(){
-              hsOverlay.classList.remove("show");
-              revealNext();
-            },900);
-          }
-        });
+    if(hsFormRequested) return;
+    hsFormRequested=true;
+
+    // Try to load HubSpot's script. If it never arrives (ad blocker, privacy
+    // browser, network), fall back after a timeout and just let them through -
+    // a blocked pop-up must not become a dead end.
+    var settled=false;
+    var FALLBACK_MS=3500;
+
+    var fallbackTimer=setTimeout(function(){
+      if(settled) return;
+      settled=true;
+      hsFellBack=true;
+      showBlockedFallback();
+    },FALLBACK_MS);
+
+    loadHubSpotScript(function ok(){
+      if(settled) return;
+      if(!(window.hbspt && window.hbspt.forms)){
+        // script tag "loaded" but hbspt missing - treat as blocked
+        return; // let the fallback timer handle it
       }
+      settled=true;
+      clearTimeout(fallbackTimer);
+      hsFormRendered=true;
+      window.hbspt.forms.create({
+        portalId:"396686",
+        formId:"8082eacb-7a25-4cd9-94a1-580827f0b465",
+        region:"na1",
+        target:"#hsFormMount",
+        onFormSubmitted:function(){
+          // brief beat so they see the HubSpot thank-you, then unlock
+          setTimeout(unlockAndReveal,700);
+        }
+      });
+      postHeight();
+    }, function fail(){
+      if(settled) return;
+      settled=true;
+      clearTimeout(fallbackTimer);
+      hsFellBack=true;
+      showBlockedFallback();
     });
   }
-  function loadHubSpotScript(cb){
+
+  // When the HubSpot form can't load, swap the modal body for a plain message
+  // and a button that lets them continue. No lead captured, but no dead end.
+  function showBlockedFallback(){
+    hsMount.innerHTML=
+      '<p style="font-size:14px;color:#4a4160;margin-bottom:16px;line-height:1.55">'
+      +'Our sign-up form could not load - it may be blocked by a browser extension. '
+      +'You can keep viewing creator contacts below.</p>'
+      +'<button type="button" id="hsContinue" '
+      +'style="font-family:inherit;font-size:15px;font-weight:600;color:#fff;background:#8551F5;'
+      +'border:none;border-radius:10px;padding:12px 22px;cursor:pointer;width:100%">'
+      +'Continue to results</button>';
+    var btn=document.getElementById("hsContinue");
+    if(btn) btn.addEventListener("click",unlockAndReveal);
+    postHeight();
+  }
+
+  function loadHubSpotScript(cb,errcb){
     if(window.hbspt){cb();return;}
     var s=document.createElement("script");
-    s.src="//js.hsforms.net/forms/embed/v2.js";
+    s.src="https://js.hsforms.net/forms/embed/v2.js";
     s.charset="utf-8";
     s.type="text/javascript";
     s.onload=cb;
+    s.onerror=function(){ if(errcb) errcb(); };
     document.head.appendChild(s);
   }
   hsClose.addEventListener("click",function(){hsOverlay.classList.remove("show");postHeight();});
