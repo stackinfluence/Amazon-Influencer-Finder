@@ -93,7 +93,7 @@
 <div class="wrap">
   <div class="panel">
     <div class="controls">
-      <div class="field half">
+      <div class="field kw">
         <label for="cat">Product category</label>
         <select id="cat">
           <option value="">Any category</option>
@@ -117,21 +117,8 @@
           <option value="Industrial & Scientific">Industrial & Scientific</option>
         </select>
       </div>
-      <div class="field half">
-        <label for="method">Promotion method</label>
-        <select id="method">
-          <option value="">Any method</option>
-          <option value="Content/Review">Content/Review</option>
-          <option value="Social influencer">Social influencer</option>
-          <option value="Affiliate Network">Affiliate Network</option>
-          <option value="Deal/Coupon">Deal/Coupon</option>
-          <option value="Loyalty/Rewards">Loyalty/Rewards</option>
-          <option value="Commerce Tools">Commerce Tools</option>
-          <option value="Media Buying">Media Buying</option>
-        </select>
-      </div>
       <div class="field kw">
-        <label for="kw">Niche or keyword <span style="font-weight:500;color:var(--muted)">(optional)</span></label>
+        <label for="kw">Niche focus <span style="font-weight:500;color:var(--muted)">(optional)</span></label>
         <input type="text" id="kw" placeholder="e.g. mom, fitness, teacher, skincare, tech" autocomplete="off">
       </div>
       <button class="go" id="go">Search influencers</button>
@@ -163,7 +150,6 @@
 
   var DATA=window.__SI_INDEX__||[];
   var elCat=document.getElementById("cat"),
-      elMethod=document.getElementById("method"),
       elKw=document.getElementById("kw"),
       elGo=document.getElementById("go"),
       elStatus=document.getElementById("status"),
@@ -174,11 +160,23 @@
   var matches=[], shown=0, unlocked=false, revealing=false;
 
   // ---- iframe auto-resize ----
-  function postHeight(){
-    var h=document.documentElement.scrollHeight;
+  // Measure after the browser has laid out, otherwise clearing results and
+  // reading height in the same tick returns the STALE (taller) value, leaving
+  // a gap on the parent page after a re-search.
+  function measureAndPost(){
+    // body is the centered content column; its offsetHeight reflects real content
+    var h=Math.max(document.body.offsetHeight, document.body.scrollHeight);
     if(window.parent){window.parent.postMessage({type:HEIGHT_KEY,height:h},"*");}
   }
-  var ro=new ResizeObserver(postHeight);
+  function postHeight(){
+    // defer to next frame so layout has settled before we measure
+    if(window.requestAnimationFrame){
+      requestAnimationFrame(function(){ requestAnimationFrame(measureAndPost); });
+    }else{
+      setTimeout(measureAndPost,16);
+    }
+  }
+  var ro=new ResizeObserver(measureAndPost);
   ro.observe(document.body);
   window.addEventListener("load",postHeight);
 
@@ -186,12 +184,11 @@
   function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 
   function runSearch(){
-    var cat=elCat.value, method=elMethod.value, kw=elKw.value.trim().toLowerCase();
+    var cat=elCat.value, kw=elKw.value.trim().toLowerCase();
     var out=[];
     for(var i=0;i<DATA.length;i++){
       var r=DATA[i];
       if(cat && r.c.indexOf(cat)===-1) continue;
-      if(method && r.m.indexOf(method)===-1) continue;
       if(kw && (r.d.toLowerCase().indexOf(kw)===-1 && r.n.toLowerCase().indexOf(kw)===-1)) continue;
       out.push(r);
     }
@@ -199,6 +196,10 @@
     matches=out; shown=0;
     elResults.innerHTML="";
     elMore.style.display="none";
+    elFoot.textContent="";
+    // shrink the iframe immediately so the parent page doesn't hold the old
+    // (taller) height during the async email fetch that follows
+    postHeight();
     if(!out.length){
       elStatus.innerHTML="";
       elResults.innerHTML='<div class="empty"><b>No creators matched that combination.</b><br>Try a broader category or a different keyword.</div>';
@@ -216,7 +217,6 @@
     var handle=r.a.replace(/^https?:\/\//,"").replace(/^www\./,"");
     var tags="";
     for(var i=0;i<r.c.length;i++) tags+='<span class="tag">'+esc(r.c[i])+'</span>';
-    for(var j=0;j<r.m.length;j++) tags+='<span class="tag method">'+esc(r.m[j])+'</span>';
     var desc=r.d?'<div class="desc">'+esc(r.d)+'</div>':'';
     return '<div class="card" data-id="'+r.i+'">'
       +'<div class="card-top">'
@@ -404,22 +404,52 @@
   hsOverlay.addEventListener("click",function(e){if(e.target===hsOverlay){hsOverlay.classList.remove("show");postHeight();}});
 
   // ---- copy buttons (event delegation) ----
+  // navigator.clipboard is blocked inside cross-origin iframes (our Webflow embed),
+  // so try it first but fall back to a temporary textarea + execCommand, which works
+  // where the async Clipboard API is unavailable or permission-denied.
+  function copyText(text){
+    return new Promise(function(resolve){
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){resolve(true);},function(){resolve(legacyCopy(text));});
+      }else{
+        resolve(legacyCopy(text));
+      }
+    });
+  }
+  function legacyCopy(text){
+    try{
+      var ta=document.createElement("textarea");
+      ta.value=text;
+      ta.setAttribute("readonly","");
+      ta.style.position="fixed";
+      ta.style.top="-1000px";
+      ta.style.opacity="0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0,ta.value.length);
+      var ok=document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    }catch(e){ return false; }
+  }
+  function flashCopied(b, ok){
+    var original="Copy email";
+    b.textContent = ok ? "Copied" : "Press Ctrl+C";
+    b.classList.add("done");
+    setTimeout(function(){b.textContent=original;b.classList.remove("done");},1600);
+  }
   elResults.addEventListener("click",function(e){
     var b=e.target.closest("[data-copy]");
     if(!b) return;
     var val=b.getAttribute("data-copy");
-    navigator.clipboard.writeText(val).then(function(){
-      b.textContent="Copied";
-      b.classList.add("done");
-      setTimeout(function(){b.textContent="Copy email";b.classList.remove("done");},1600);
-    });
+    copyText(val).then(function(ok){ flashCopied(b, ok); });
   });
 
   // ---- wire up ----
   elGo.addEventListener("click",runSearch);
   elMore.addEventListener("click",onMoreClick);
   elKw.addEventListener("keydown",function(e){if(e.key==="Enter")runSearch();});
-  [elCat,elMethod].forEach(function(s){s.addEventListener("keydown",function(e){if(e.key==="Enter")runSearch();});});
+  elCat.addEventListener("keydown",function(e){if(e.key==="Enter")runSearch();});
 
   postHeight();
 })();
